@@ -6,6 +6,15 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 
 ## [Unreleased]
 
+### Changed
+
+- Each agent's score counts only the instruction files and skill folders its own docs say it reads. Codex, Kimi Code CLI and Gemini CLI no longer get credit for a CLAUDE.md. Claude Code is graded on CLAUDE.md and what it imports, and now on `.claude/skills/`. Skills in `.cursor/skills/`, `.devin/skills/`, `.gemini/skills/`, `.kimi-code/skills/`, `.openhands/skills/` or `.pi/skills/` count for the agents that load them.
+- "Checks that changed" names any agent whose result for a check moved differently from the shared one, and lists a check that moved only for some agents.
+
+### Fixed
+
+- `.aider.conf.yml` with `lint-cmd` or `test-cmd` written as a YAML block list now gets full credit, like `read:` already did.
+
 ## [0.1.14] - 2026-12-15
 
 ### Changed

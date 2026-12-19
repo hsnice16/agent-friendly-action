@@ -36837,7 +36837,7 @@ exports.DEFAULT_SUGGESTION_LIMIT = 3;
 /***/ }),
 
 /***/ 9952:
-/***/ ((__unused_webpack_module, exports) => {
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 "use strict";
 
@@ -36845,6 +36845,7 @@ Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.COMMENT_MARKER = void 0;
 exports.renderDiffComment = renderDiffComment;
 exports.codeSpan = codeSpan;
+const scorer_1 = __nccwpck_require__(789);
 // Hidden marker the upsert finds the bot's own comment by; changing it orphans every existing comment.
 exports.COMMENT_MARKER = "<!-- agent-friendly-action -->";
 function renderDiffComment(base, head) {
@@ -36862,14 +36863,17 @@ function renderDiffComment(base, head) {
     for (const row of perModelRows(base.modelScores, head.modelScores)) {
         lines.push(`| ${row.label} | ${row.base.toFixed(1)} | ${row.head.toFixed(1)} | ${formatDelta(row.delta)} |`);
     }
-    const changed = changedSignals(base.signals, head.signals);
+    const changed = changedSignals(base, head);
     if (changed.length > 0) {
         lines.push("");
         lines.push("### Checks that changed");
         lines.push("");
         for (const c of changed) {
-            const arrow = c.head > c.base ? "↑" : "↓";
-            lines.push(`- **${c.label}** ${arrow} ${c.base.toFixed(2)} → ${c.head.toFixed(2)} — ${codeSpan(c.detail)}`);
+            const shared = c.head === c.base ? "" : ` ${movement(c)}`;
+            const listed = shared ? c.agents : c.agents.filter((a) => a.base !== a.head);
+            const agents = listed.map((a) => `${a.label} ${movement(a)}`).join("; ");
+            const perAgent = !agents ? "" : shared ? ` (${agents})` : ` — ${agents}`;
+            lines.push(`- **${c.label}**${shared}${perAgent} — ${codeSpan(c.detail)}`);
         }
     }
     else {
@@ -36898,23 +36902,34 @@ function perModelRows(baseScores, headScores) {
         };
     });
 }
-function changedSignals(baseSignals, headSignals) {
-    const baseById = new Map(baseSignals.map((s) => [s.id, s]));
+function movement({ base, head }) {
+    if (base === head)
+        return `unchanged at ${base.toFixed(2)}`;
+    return `${head > base ? "↑" : "↓"} ${base.toFixed(2)} → ${head.toFixed(2)}`;
+}
+// A check can pass differently per agent (`byModel`): an agent whose own move
+// differs from the shared one is listed, so a check that moved only for some
+// agents still shows and one that moved for all but some isn't overstated.
+function changedSignals(base, head) {
+    const baseById = new Map(base.signals.map((s) => [s.id, s]));
+    const agents = new Map([...base.modelScores, ...head.modelScores].map((m) => [m.modelId, m.modelLabel]));
     const out = [];
-    for (const h of headSignals) {
+    for (const h of head.signals) {
         const b = baseById.get(h.id);
-        const basePass = b?.pass ?? 0;
-        if (basePass !== h.pass) {
-            out.push({
-                id: h.id,
-                head: h.pass,
-                base: basePass,
-                label: h.label,
-                detail: h.detail,
-            });
+        const shared = { base: b?.pass ?? 0, head: h.pass };
+        const agentMoves = [];
+        for (const [id, label] of agents) {
+            const own = { base: b ? (0, scorer_1.passFor)(b, id) : 0, head: (0, scorer_1.passFor)(h, id) };
+            if (own.base !== shared.base || own.head !== shared.head) {
+                agentMoves.push({ ...own, label });
+            }
+        }
+        if (shared.base !== shared.head || agentMoves.some((a) => a.base !== a.head)) {
+            out.push({ ...shared, label: h.label, detail: h.detail, agents: agentMoves });
         }
     }
-    out.sort((a, b) => Math.abs(b.head - b.base) - Math.abs(a.head - a.base));
+    const size = (r) => Math.max(Math.abs(r.head - r.base), ...r.agents.map((a) => Math.abs(a.head - a.base)));
+    out.sort((a, b) => size(b) - size(a));
     return out;
 }
 function formatDelta(n) {
@@ -37180,24 +37195,30 @@ exports.TYPED_LANGUAGE_DETAIL_PREFIX = "Typed language";
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.passFor = passFor;
 exports.scoreRepo = scoreRepo;
 exports.topImprovements = topImprovements;
 const node_path_1 = __nccwpck_require__(6760);
 const scoring_1 = __nccwpck_require__(9792);
 const signals_1 = __nccwpck_require__(4607);
 const weights_1 = __nccwpck_require__(300);
+/** How far a check passes for one agent: its own files where they differ from the shared ones. */
+function passFor(s, modelId) {
+    return s.byModel?.[modelId] ?? s.pass;
+}
 function scoreOneModel(profile, signals) {
     let earned = 0;
     const contributions = [];
     const weightSum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
     for (const s of signals) {
         const w = profile.weights[s.id] ?? 0;
-        const contribution = s.pass * w;
+        const pass = passFor(s, profile.id);
+        const contribution = pass * w;
         earned += contribution;
         contributions.push({
             weight: w,
             contribution,
-            pass: s.pass,
+            pass,
             signalId: s.id,
         });
     }
@@ -37239,7 +37260,7 @@ function topImprovements(modelId, signals, limit = scoring_1.DEFAULT_SUGGESTION_
     return signals
         .map((s) => {
         const w = profile.weights[s.id] ?? 0;
-        const scoreGain = (((1 - s.pass) * w) / weightSum) * 100;
+        const scoreGain = (((1 - passFor(s, modelId)) * w) / weightSum) * 100;
         return { signalResult: s, scoreGain };
     })
         .filter((x) => x.scoreGain > 0)
@@ -37249,7 +37270,9 @@ function topImprovements(modelId, signals, limit = scoring_1.DEFAULT_SUGGESTION_
         label: signalResult.label,
         signalId: signalResult.id,
         scoreGain: Math.round(scoreGain * 10) / 10,
-        suggestion: signals_1.SIGNAL_BY_ID[signalResult.id]?.improveSuggestion ?? "",
+        suggestion: signals_1.SIGNAL_BY_ID[signalResult.id]?.modelSuggestion?.[modelId] ??
+            signals_1.SIGNAL_BY_ID[signalResult.id]?.improveSuggestion ??
+            "",
     }));
 }
 
@@ -37262,46 +37285,85 @@ function topImprovements(modelId, signals, limit = scoring_1.DEFAULT_SUGGESTION_
 "use strict";
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.agentSkills = void 0;
+exports.agentSkills = exports.SKILL_DIRS = void 0;
 const node_fs_1 = __nccwpck_require__(3024);
 const node_path_1 = __nccwpck_require__(6760);
 const helpers_1 = __nccwpck_require__(2742);
 const LABEL = "Skills (.agents/skills)";
+const AGENTS = { dir: ".agents/skills" };
+// Per agent, the project folders its docs say it loads skills from. An agent not
+// listed loads none, and its weight for this check is 0.
+exports.SKILL_DIRS = {
+    "claude-code": [{ dir: ".claude/skills" }],
+    cursor: [AGENTS, { dir: ".cursor/skills" }, { dir: ".claude/skills" }, { dir: ".codex/skills" }],
+    devin: [
+        AGENTS,
+        ...[".devin", ".github", ".claude", ".cognition", ".windsurf", ".cursor", ".codex", ".codeium", ".kiro"].map((d) => ({ dir: `${d}/skills` })),
+    ],
+    "gpt-5-codex": [AGENTS],
+    "kimi-cli": [AGENTS, { dir: ".kimi-code/skills", flat: true }],
+    "gemini-cli": [AGENTS, { dir: ".gemini/skills" }],
+    openhands: [AGENTS, { dir: ".openhands/skills" }, { dir: ".openhands/microagents", flat: true }],
+    pi: [AGENTS, { dir: ".pi/skills" }],
+};
 // Presence only: the live-score path materializes the tree without skill
 // contents, so judging a SKILL.md by what it says would score a clone differently.
+function countSkills(repo, { dir, flat }) {
+    const rel = (0, helpers_1.resolveRelative)(repo, dir);
+    if (!rel || (0, helpers_1.entryKind)(repo, (0, node_path_1.join)(repo, rel)) !== "dir")
+        return null;
+    let names = [];
+    try {
+        names = (0, node_fs_1.readdirSync)((0, node_path_1.join)(repo, rel)).sort();
+    }
+    catch { }
+    // One resolver, or each name re-lists the skills folder.
+    const resolve = (0, helpers_1.createResolver)(repo);
+    const skills = names.flatMap((n) => {
+        const nested = resolve(`${rel}/${n}/SKILL.md`);
+        if (nested && (0, helpers_1.isFileEntry)(repo, (0, node_path_1.join)(repo, nested)))
+            return [nested];
+        const own = `${rel}/${n}`;
+        return flat && n.toLowerCase().endsWith(".md") && (0, helpers_1.isFileEntry)(repo, (0, node_path_1.join)(repo, own)) ? [own] : [];
+    });
+    return skills.length > 0 ? { rel, first: skills[0], n: skills.length } : null;
+}
 exports.agentSkills = {
     label: LABEL,
     id: "agent_skills",
     description: "Task-specific instructions in `.agents/skills/<name>/SKILL.md`, which agents load when a task matches.",
     improveSuggestion: "Add `.agents/skills/<name>/SKILL.md` for the workflows an agent repeats here (running one test, cutting a release, adding a migration), each with a `name` and `description` in its frontmatter.",
+    modelSuggestion: {
+        "claude-code": "Add `.claude/skills/<name>/SKILL.md` for the workflows an agent repeats here (running one test, cutting a release, adding a migration): Claude Code doesn't read `.agents/skills/`.",
+    },
+    // The shared result is `.agents/skills`, the folder most agents read; each agent
+    // is scored on the folders its own docs name.
     check: (repo) => {
-        const dir = (0, helpers_1.resolveRelative)(repo, ".agents/skills");
-        if (dir && (0, helpers_1.entryKind)(repo, (0, node_path_1.join)(repo, dir)) === "dir") {
-            let names = [];
-            try {
-                names = (0, node_fs_1.readdirSync)((0, node_path_1.join)(repo, dir)).sort();
-            }
-            catch { }
-            // One resolver, or each name re-lists the skills folder.
-            const resolve = (0, helpers_1.createResolver)(repo);
-            const skills = names
-                .map((n) => resolve(`${dir}/${n}/SKILL.md`))
-                .filter((p) => !!p && (0, helpers_1.isFileEntry)(repo, (0, node_path_1.join)(repo, p)));
-            if (skills.length > 0) {
-                return {
-                    pass: 1,
-                    label: LABEL,
-                    id: "agent_skills",
-                    matchedPath: skills[0],
-                    detail: `${skills.length} skill${skills.length === 1 ? "" : "s"} in ${dir}/`,
-                };
-            }
+        const found = new Map();
+        const has = (d) => {
+            if (!found.has(d.dir))
+                found.set(d.dir, countSkills(repo, d) !== null);
+            return found.get(d.dir) === true;
+        };
+        const shared = countSkills(repo, AGENTS);
+        const pass = shared ? 1 : 0;
+        const byModel = {};
+        for (const [id, dirs] of Object.entries(exports.SKILL_DIRS)) {
+            const own = dirs.some(has) ? 1 : 0;
+            if (own !== pass)
+                byModel[id] = own;
+        }
+        const extra = Object.keys(byModel).length > 0 ? { byModel } : {};
+        if (!shared) {
+            return { pass: 0, label: LABEL, id: "agent_skills", detail: "No .agents/skills/<name>/SKILL.md", ...extra };
         }
         return {
-            pass: 0,
+            pass: 1,
             label: LABEL,
             id: "agent_skills",
-            detail: "No .agents/skills/<name>/SKILL.md",
+            matchedPath: shared.first,
+            detail: `${shared.n} skill${shared.n === 1 ? "" : "s"} in ${shared.rel}/`,
+            ...extra,
         };
     },
 };
@@ -37316,74 +37378,86 @@ exports.agentSkills = {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.agentsMd = void 0;
+const node_path_1 = __nccwpck_require__(6760);
+const gemini_md_1 = __nccwpck_require__(1340);
 const helpers_1 = __nccwpck_require__(2742);
 // Only Claude Code reads the `.claude/` names, so a root file wins over them.
 const CANDIDATES = ["AGENTS.md", "CLAUDE.md", "AGENT.md", ".claude/CLAUDE.md", ".claude/AGENTS.md"];
 const LABEL = "AGENTS.md / CLAUDE.md";
+// Agents whose docs name only these files; the rest read CLAUDE.md as well, or
+// are scored on the shared list. AGENTS.override.md replaces AGENTS.md for Codex.
+const AGENTS_MD_ONLY = {
+    "gpt-5-codex": ["AGENTS.override.md", "AGENTS.md"],
+    "kimi-cli": ["AGENTS.md", ".kimi-code/AGENTS.md"],
+    "gemini-cli": ["AGENTS.md"],
+};
+// Claude Code reads AGENTS.md only when there is no CLAUDE.md, or through a CLAUDE.md
+// import: a CLAUDE.md that just links to AGENTS.md leaves it unread.
+const CLAUDE_FILES = ["CLAUDE.md", ".claude/CLAUDE.md"];
+// An empty stub must not hide a full file after it.
+function firstWithContent(repo, candidates) {
+    let matched = null;
+    let len = 0;
+    for (const c of candidates) {
+        const hit = (0, helpers_1.firstFile)(repo, [c]);
+        if (!hit)
+            continue;
+        const n = (0, helpers_1.readSafe)(hit, repo).trim().length;
+        if (!matched || n > 0) {
+            matched = hit;
+            len = n;
+        }
+        if (n > 0)
+            break;
+    }
+    return { matched, len };
+}
+function claudeReads(repo) {
+    const files = CLAUDE_FILES.flatMap((c) => {
+        const rel = (0, helpers_1.resolveRelative)(repo, c);
+        return rel && (0, helpers_1.isFileEntry)(repo, (0, node_path_1.join)(repo, rel)) ? [(0, node_path_1.join)(repo, rel)] : [];
+    });
+    if (files.length === 0)
+        return firstWithContent(repo, ["AGENTS.md"]);
+    const len = files.reduce((n, f) => n + (0, gemini_md_1.withImports)(repo, (0, helpers_1.readSafe)(f, repo)).trim().length, 0);
+    return { matched: files[0], len };
+}
+function grade({ matched, len }) {
+    if (!matched)
+        return { pass: 0, detail: "No agent instructions file found" };
+    if (len === 0)
+        return { pass: 0.2, matchedPath: matched, detail: "File exists but empty" };
+    if (len < 200)
+        return { pass: 0.5, matchedPath: matched, detail: `File exists (${(0, helpers_1.characters)(len)}) — thin` };
+    if (len < 800)
+        return { pass: 0.8, matchedPath: matched, detail: `File exists (${(0, helpers_1.characters)(len)})` };
+    return { pass: 1, matchedPath: matched, detail: `Substantive (${(0, helpers_1.characters)(len)})` };
+}
 exports.agentsMd = {
     label: LABEL,
     id: "agents_md",
     description: "An instructions file for agents, with real content.",
     improveSuggestion: "Add an AGENTS.md covering project goals, layout, setup commands, and conventions. Aim for 800+ chars of real guidance (not boilerplate).",
+    modelSuggestion: {
+        "claude-code": "Put the instructions in CLAUDE.md, or add an `@AGENTS.md` line to it: Claude Code reads only CLAUDE.md when both exist. Aim for 800+ chars of real guidance.",
+    },
     check: (repo) => {
-        // An empty AGENTS.md stub must not hide a full CLAUDE.md beside it.
-        let matched = null;
-        let len = 0;
-        for (const c of CANDIDATES) {
-            const hit = (0, helpers_1.firstFile)(repo, [c]);
-            if (!hit) {
-                continue;
-            }
-            const n = (0, helpers_1.readSafe)(hit, repo).trim().length;
-            if (!matched || n > 0) {
-                matched = hit;
-                len = n;
-            }
-            if (n > 0) {
-                break;
-            }
-        }
-        if (!matched) {
-            return {
-                pass: 0,
-                label: LABEL,
-                id: "agents_md",
-                detail: "No agent instructions file found",
-            };
-        }
-        if (len === 0) {
-            return {
-                pass: 0.2,
-                label: LABEL,
-                id: "agents_md",
-                matchedPath: matched,
-                detail: "File exists but empty",
-            };
-        }
-        if (len < 200) {
-            return {
-                pass: 0.5,
-                label: LABEL,
-                id: "agents_md",
-                matchedPath: matched,
-                detail: `File exists (${(0, helpers_1.characters)(len)}) — thin`,
-            };
-        }
-        if (len < 800) {
-            return {
-                pass: 0.8,
-                label: LABEL,
-                id: "agents_md",
-                matchedPath: matched,
-                detail: `File exists (${(0, helpers_1.characters)(len)})`,
-            };
+        const shared = grade(firstWithContent(repo, CANDIDATES));
+        const byModel = {};
+        const own = [
+            ...Object.entries(AGENTS_MD_ONLY).map(([id, files]) => [id, firstWithContent(repo, files)]),
+            ["claude-code", claudeReads(repo)],
+        ];
+        for (const [id, found] of own) {
+            const pass = grade(found).pass;
+            if (pass !== shared.pass)
+                byModel[id] = pass;
         }
         return {
-            pass: 1,
+            ...shared,
             label: LABEL,
             id: "agents_md",
-            matchedPath: matched,
-            detail: `Substantive (${(0, helpers_1.characters)(len)})`,
+            ...(Object.keys(byModel).length > 0 ? { byModel } : {}),
         };
     },
 };
@@ -37404,10 +37478,10 @@ const LABEL = ".aider.conf.yml";
 // Aider looks for this one spelling only; a `.yaml` file loads just through `--config`.
 const REL = ".aider.conf.yml";
 // Settings that change what Aider runs or reads; a model choice, `auto-test: false` or `read: []` changes neither.
+// A value on the line, a non-empty flow list, or a block list (Aider's own sample config uses one for lint-cmd).
 const USEFUL = [
-    /^(?:test|lint)-cmd[ \t]*:[ \t]*[^\s#]/m,
+    /^(?:test-cmd|lint-cmd|read)[ \t]*:[ \t]*(?:[^\s#[]|\[[ \t]*[^\s\]]|\r?\n[ \t]+-[ \t]*\S)/m,
     /^auto-test[ \t]*:[ \t]*true\b/im,
-    /^read[ \t]*:[ \t]*(?:[^\s#[]|\[[ \t]*[^\s\]]|\r?\n[ \t]+-[ \t]*\S)/m,
 ];
 exports.aiderConf = {
     label: LABEL,
@@ -38030,6 +38104,7 @@ exports.devEnv = {
 
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.geminiMd = void 0;
+exports.withImports = withImports;
 const node_path_1 = __nccwpck_require__(6760);
 const helpers_1 = __nccwpck_require__(2742);
 const LABEL = "GEMINI.md";
@@ -39623,7 +39698,7 @@ exports.MODELS = [
     {
         id: "claude-code",
         label: "Claude Code",
-        rationale: "Loads CLAUDE.md (or `.claude/CLAUDE.md`) at the start of every session per Anthropic's memory docs, and AGENTS.md only when there is no CLAUDE.md, so the instructions file and a fast test loop carry the most weight. Its skills live in `.claude/skills/`, not `.agents/skills/`.",
+        rationale: "Loads CLAUDE.md (or `.claude/CLAUDE.md`) at the start of every session per Anthropic's memory docs, and AGENTS.md only when there is no CLAUDE.md or CLAUDE.md imports it with `@AGENTS.md`, so the instructions file and a fast test loop carry the most weight. Its skills live in `.claude/skills/`, not `.agents/skills/`.",
         sources: ["https://code.claude.com/docs/en/memory", "https://code.claude.com/docs/en/skills"],
         weights: {
             ci: 0.5,
@@ -39636,7 +39711,7 @@ exports.MODELS = [
             gemini_md: 0,
             aider_conf: 0,
             agents_md: 1.0,
-            agent_skills: 0,
+            agent_skills: 0.4,
             cursor_rules: 0,
             pre_commit: 0.4,
             type_config: 0.6,
@@ -39648,11 +39723,12 @@ exports.MODELS = [
     {
         id: "cursor",
         label: "Grok Build",
-        rationale: "Scored as the Grok Build desktop app, formerly Cursor. Per its Rules docs, reads `.cursor/rules/*.mdc` (subfolders included) and AGENTS.md as its repo instructions, and loads skills from `.agents/skills/`. Its terminal UI skips `.mdc` rules. Type config and a clear README help its codebase search but aren't the docs-cited signal.",
+        rationale: "Scored as the Grok Build desktop app, formerly Cursor. Per its Rules docs, reads `.cursor/rules/*.mdc` (subfolders included) and AGENTS.md as its repo instructions, and loads skills from `.agents/skills/`, `.cursor/skills/`, `.claude/skills/` and `.codex/skills/`. Its terminal UI also reads `.md` rules in `.grok/rules/` and `.claude/rules/`, and `.md` and `.mdc` rules directly in `.cursor/rules/` but not its subfolders. Type config and a clear README help its codebase search but aren't the docs-cited signal.",
         sources: [
             "https://docs.grok.com/build/agents-window/rules",
             "https://docs.grok.com/build/agents-window/skills",
             "https://docs.grok.com/build/features/project-rules",
+            "https://docs.grok.com/build/agents-window/help/customization/rules",
         ],
         weights: {
             ci: 0.4,
@@ -39677,9 +39753,10 @@ exports.MODELS = [
     {
         id: "devin",
         label: "Devin",
-        rationale: "Works in a Linux virtual machine booted from a snapshot that already has the repo cloned and its tools, dependencies, environment variables and secrets set up, then installs, lints, builds and tests like any developer, per Cognition's environment docs; a committed `.devin/blueprint.yaml` defines that environment. CI config files alone aren't what the docs ask for — a runnable dev environment is. Reads AGENTS.md before it starts coding, up to 16 KiB of each file automatically, per its AGENTS.md docs. Pulls Cursor rule files into its Knowledge and discovers skills in `.agents/skills/`.",
+        rationale: "Works in a Linux virtual machine booted from a snapshot that already has the repo cloned and its tools, dependencies, environment variables and secrets set up, then installs, lints, builds and tests like any developer, per Cognition's environment docs; a committed `.devin/blueprint.yaml` defines that environment. CI config files alone aren't what the docs ask for — a runnable dev environment is. Reads AGENTS.md before it starts coding, up to 16 KiB of each file automatically, per its AGENTS.md docs. Pulls Cursor rule files into its Knowledge and discovers skills in `.agents/skills/` and nine other agents' skill folders, such as `.devin/skills/` and `.claude/skills/`.",
         sources: [
             "https://docs.devin.ai/onboard-devin/environment",
+            "https://docs.devin.ai/onboard-devin/environment/blueprint-reference",
             "https://docs.devin.ai/onboard-devin/agents-md",
             "https://docs.devin.ai/onboard-devin/knowledge-onboarding",
             "https://docs.devin.ai/product-guides/skills",
@@ -39707,7 +39784,7 @@ exports.MODELS = [
     {
         id: "gpt-5-codex",
         label: "Codex",
-        rationale: "Reads AGENTS.md before doing any work per OpenAI's Codex docs: one per directory from the repo root down to the working directory, where AGENTS.override.md replaces AGENTS.md, up to 32 KiB combined. Skills load from `.agents/skills/`.",
+        rationale: "Reads AGENTS.md before doing any work per OpenAI's Codex docs: one per directory from the repo root down to the working directory, where AGENTS.override.md replaces AGENTS.md, up to 32 KiB combined; it doesn't read CLAUDE.md. Skills load from `.agents/skills/`.",
         sources: [
             "https://learn.chatgpt.com/docs/agent-configuration/agents-md",
             "https://learn.chatgpt.com/docs/build-skills",
@@ -39735,7 +39812,7 @@ exports.MODELS = [
     {
         id: "kimi-cli",
         label: "Kimi Code CLI",
-        rationale: "Reads AGENTS.md as its native instruction surface (root or `.kimi-code/AGENTS.md`) per Moonshot's Kimi Code docs, and `/init` generates one. Its docs name no CLAUDE.md fallback, but the check passes on CLAUDE.md too. Skills load from `.agents/skills/`. Runs shell commands step-by-step under approval modes rather than in a sandbox VM, and can dispatch sub-agents such as `explore` with isolated contexts, though since 2.3.2 only when asked (a prompt, AGENTS.md, a skill or a multi-agent mode).",
+        rationale: "Reads AGENTS.md as its native instruction surface (root or `.kimi-code/AGENTS.md`) per Moonshot's Kimi Code docs, and `/init` generates one. Its docs name no CLAUDE.md fallback, so only AGENTS.md counts for it. Skills load from `.agents/skills/` or `.kimi-code/skills/`. Runs shell commands step-by-step under approval modes rather than in a sandbox VM, and can dispatch sub-agents such as `explore` with isolated contexts, though since 2.3.2 only when asked (a prompt, AGENTS.md, a skill or a multi-agent mode).",
         sources: [
             "https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/customization/agents.md",
             "https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/reference/slash-commands.md",
@@ -39765,8 +39842,12 @@ exports.MODELS = [
     {
         id: "gemini-cli",
         label: "Gemini CLI",
-        rationale: "Loads `GEMINI.md` from the global file and from the workspace and its parent directories and sends it with every prompt, per Gemini CLI's docs; one in a subdirectory loads when a tool first touches that directory. AGENTS.md is read only when listed in the `context.fileName` setting. Skills load from `.agents/skills/`.",
-        sources: ["https://geminicli.com/docs/cli/gemini-md/", "https://geminicli.com/docs/cli/skills/"],
+        rationale: "Loads `GEMINI.md` from the global file and from the workspace and its parent directories and sends it with every prompt, per Gemini CLI's docs; one in a subdirectory loads when a tool first touches that directory. AGENTS.md is read only when listed in the `context.fileName` setting, and CLAUDE.md not at all. Skills load from `.agents/skills/` or `.gemini/skills/`. Since June 18, 2026 free and Google One users get Antigravity CLI instead, which reads GEMINI.md and AGENTS.md alike.",
+        sources: [
+            "https://geminicli.com/docs/cli/gemini-md/",
+            "https://geminicli.com/docs/cli/skills/",
+            "https://antigravity.google/docs/cli/gcli-migration",
+        ],
         weights: {
             ci: 0.6,
             size: 0.5,
@@ -39844,7 +39925,7 @@ exports.MODELS = [
     {
         id: "pi",
         label: "Pi",
-        rationale: "Minimal terminal coding harness. Loads `AGENTS.md` (or `CLAUDE.md`) from its agent directory, the working directory and its parent directories, per Pi's configuration docs, and skills from `.agents/skills/`. It has no built-in sandbox; isolation is left to a container the user runs it in.",
+        rationale: "Minimal terminal coding harness. Loads `AGENTS.md` (or `CLAUDE.md`) from its agent directory, the working directory and its parent directories, per Pi's configuration docs, and skills from `.agents/skills/` or `.pi/skills/`. It has no built-in sandbox; isolation is left to a container the user runs it in.",
         sources: [
             "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/configuration.md",
             "https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md",

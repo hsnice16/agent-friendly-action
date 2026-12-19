@@ -108,3 +108,36 @@ describe("signal detail escaping", () => {
     assert.equal(codeSpan(""), "");
   });
 });
+
+describe("per-agent check results", () => {
+  const agents = [model("claude-code", 0, "Claude Code"), model("cursor", 0, "Grok Build")];
+  const withByModel = (pass: number, byModel?: Record<string, number>): SignalResult => ({
+    ...signal("agent_skills", pass, "fixture", "Skills"),
+    ...(byModel ? { byModel } : {}),
+  });
+
+  test("names an agent whose own result did not follow the shared move", () => {
+    const base = repoScore(0, agents, [withByModel(0)]);
+    const head = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
+
+    assert.match(
+      renderDiffComment(base, head),
+      /\*\*Skills\*\* ↑ 0\.00 → 1\.00 \(Claude Code unchanged at 0\.00\) — `fixture`$/m,
+    );
+  });
+
+  test("lists a check that moved only for some agents", () => {
+    const base = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
+    const head = repoScore(0, agents, [withByModel(1)]);
+    const out = renderDiffComment(base, head);
+
+    assert.match(out, /\*\*Skills\*\* — Claude Code ↑ 0\.00 → 1\.00 — `fixture`$/m);
+    assert.doesNotMatch(out, /No checks changed/);
+  });
+
+  test("ignores a per-agent result that stayed the same on both sides", () => {
+    const r = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
+
+    assert.match(renderDiffComment(r, r), /No checks changed/);
+  });
+});

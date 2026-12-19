@@ -1,5 +1,4 @@
-import type { ModelScore, RepoScore } from "./scoring/scorer";
-import type { SignalResult } from "./scoring/signals/types";
+import { type ModelScore, passFor, type RepoScore } from "./scoring/scorer";
 
 // Hidden marker the upsert finds the bot's own comment by; changing it orphans every existing comment.
 export const COMMENT_MARKER = "<!-- agent-friendly-action -->";
@@ -23,7 +22,7 @@ export function renderDiffComment(base: RepoScore, head: RepoScore): string {
     lines.push(`| ${row.label} | ${row.base.toFixed(1)} | ${row.head.toFixed(1)} | ${formatDelta(row.delta)} |`);
   }
 
-  const changed = changedSignals(base.signals, head.signals);
+  const changed = changedSignals(base, head);
 
   if (changed.length > 0) {
     lines.push("");
@@ -31,9 +30,12 @@ export function renderDiffComment(base: RepoScore, head: RepoScore): string {
     lines.push("");
 
     for (const c of changed) {
-      const arrow = c.head > c.base ? "↑" : "↓";
+      const shared = c.head === c.base ? "" : ` ${movement(c)}`;
+      const listed = shared ? c.agents : c.agents.filter((a) => a.base !== a.head);
+      const agents = listed.map((a) => `${a.label} ${movement(a)}`).join("; ");
+      const perAgent = !agents ? "" : shared ? ` (${agents})` : ` — ${agents}`;
 
-      lines.push(`- **${c.label}** ${arrow} ${c.base.toFixed(2)} → ${c.head.toFixed(2)} — ${codeSpan(c.detail)}`);
+      lines.push(`- **${c.label}**${shared}${perAgent} — ${codeSpan(c.detail)}`);
     }
   } else {
     lines.push("");
@@ -70,34 +72,42 @@ function perModelRows(baseScores: ModelScore[], headScores: ModelScore[]): Model
   });
 }
 
-type SignalRow = {
-  id: string;
-  base: number;
-  head: number;
-  label: string;
-  detail: string;
-};
+type Move = { base: number; head: number };
+type AgentMove = Move & { label: string };
+type SignalRow = Move & { label: string; detail: string; agents: AgentMove[] };
 
-function changedSignals(baseSignals: SignalResult[], headSignals: SignalResult[]): SignalRow[] {
-  const baseById = new Map(baseSignals.map((s) => [s.id, s]));
+function movement({ base, head }: Move): string {
+  if (base === head) return `unchanged at ${base.toFixed(2)}`;
+  return `${head > base ? "↑" : "↓"} ${base.toFixed(2)} → ${head.toFixed(2)}`;
+}
+
+// A check can pass differently per agent (`byModel`): an agent whose own move
+// differs from the shared one is listed, so a check that moved only for some
+// agents still shows and one that moved for all but some isn't overstated.
+function changedSignals(base: RepoScore, head: RepoScore): SignalRow[] {
+  const baseById = new Map(base.signals.map((s) => [s.id, s]));
+  const agents = new Map([...base.modelScores, ...head.modelScores].map((m) => [m.modelId as string, m.modelLabel]));
   const out: SignalRow[] = [];
 
-  for (const h of headSignals) {
+  for (const h of head.signals) {
     const b = baseById.get(h.id);
-    const basePass = b?.pass ?? 0;
+    const shared = { base: b?.pass ?? 0, head: h.pass };
+    const agentMoves: AgentMove[] = [];
 
-    if (basePass !== h.pass) {
-      out.push({
-        id: h.id,
-        head: h.pass,
-        base: basePass,
-        label: h.label,
-        detail: h.detail,
-      });
+    for (const [id, label] of agents) {
+      const own = { base: b ? passFor(b, id) : 0, head: passFor(h, id) };
+      if (own.base !== shared.base || own.head !== shared.head) {
+        agentMoves.push({ ...own, label });
+      }
+    }
+
+    if (shared.base !== shared.head || agentMoves.some((a) => a.base !== a.head)) {
+      out.push({ ...shared, label: h.label, detail: h.detail, agents: agentMoves });
     }
   }
 
-  out.sort((a, b) => Math.abs(b.head - b.base) - Math.abs(a.head - a.base));
+  const size = (r: SignalRow) => Math.max(Math.abs(r.head - r.base), ...r.agents.map((a) => Math.abs(a.head - a.base)));
+  out.sort((a, b) => size(b) - size(a));
   return out;
 }
 
