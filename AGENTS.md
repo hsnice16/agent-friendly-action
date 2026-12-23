@@ -25,11 +25,12 @@ src/
   index.ts              # entry point — orchestration only
   diff.ts               # pure renderer: RepoScore × RepoScore → markdown (owns COMMENT_MARKER)
   comment.ts            # upsert of the action's own marked comment
+  report-link.ts        # the comment's link to the website
   score-tree.ts         # git worktree mgmt + scoreRepo wrapper
   scoring/              # vendored from upstream lib/scoring/ (do not reformat — sync rule below)
   constants/            # vendored from upstream lib/constants/scoring.ts
 dist/                   # bundled output (committed — this is what consumers run)
-tests/                  # *.test.ts per src module
+tests/                  # *.test.ts per src module; index.test.ts runs the action against a fake GitHub API
 .github/                # CI and smoke workflows, Dependabot, SECURITY.md, issue/PR templates
 tasks/
   <version>/            # one folder per release: a README, plus per-task files for multi-task releases
@@ -91,6 +92,8 @@ The action runs on PR content, so treat the scored tree as untrusted:
 - Text from the tree (file names in check details) goes into the comment as a code span (`codeSpan` in `src/diff.ts`), never raw Markdown.
 - Only a comment the token's own account posted is edited (`isOwnComment` in `src/comment.ts`); the marker alone can be copied by anyone.
 - `base-ref` is validated and passed to git after `--end-of-options` (`isSafeRef` in `src/score-tree.ts`).
-- The token is used only for the GitHub API and never logged. `agents-badge-token` is an opt-in marker, not a credential.
+- The token is used only for the GitHub API and never logged. `agents-badge-token` is an on/off switch, not a credential.
+- A repo's name goes into a website link only when GitHub says it is public (`reportLink` in `src/report-link.ts`); unknown counts as private.
+- Never recommend `pull_request_target` with a checkout of the PR: a run whose token can't comment writes to the job summary instead.
 
 Report a vulnerability as [`.github/SECURITY.md`](./.github/SECURITY.md) says, not in a public issue.

@@ -10,8 +10,6 @@ concurrency:
 
 jobs:
   self-score:
-    # Fork and Dependabot PRs get a read-only token, so the comment would fail.
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -25,5 +23,3 @@ jobs:
 
       - name: Run action against this PR
         uses: ./
-        with:
-          agents-badge-token: smoke-test

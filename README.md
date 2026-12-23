@@ -7,7 +7,7 @@ GitHub Action that checks AI agent readiness on every pull request: it comments 
 On every pull request, the action:
 
 1. Scores the PR head (the checked-out tree) and the base commit (in a temporary `git worktree`) with the bundled scorer.
-2. Posts one comment with the overall and per-agent change and the checks that moved, and edits that same comment on later pushes.
+2. Posts one comment with the overall and per-agent change and the checks that moved, and edits that same comment on later pushes. On a public repo it links to the repo's full report; a private repo's name is never put in a link.
 
 It reads files only — nothing from the PR is executed — and calls no server besides the GitHub API. The [checks](https://agentfriendlycode.com/check) and [per-agent weights](https://agentfriendlycode.com/methodology) are the same as on the website.
 
@@ -42,24 +42,31 @@ jobs:
           persist-credentials: false
       - uses: hsnice16/agent-friendly-action@v0
         with:
-          agents-badge-token: ${{ secrets.AGENTS_BADGE_TOKEN }}
+          comment: on-change
 ```
 
-`AGENTS_BADGE_TOKEN` is an **opt-in marker**, not a credential: set it to any non-empty value in the repo's secrets to enable the comment. Unset, the action exits silently — which is also what happens on fork PRs, where secrets aren't passed. `fetch-depth: 0` keeps the base commit local; without it the action fetches it from `origin`, which on a private repo needs the default `persist-credentials: true`.
+No secret is needed. `comment: on-change` skips pull requests that change no check; leave it out to get a comment on every one. When no comment is posted, the report is in the run's job summary.
 
-Use the `pull_request` trigger. Under `pull_request_target`, check out the head yourself (`ref: ${{ github.event.pull_request.head.sha }}`); otherwise the action exits with a warning. That trigger also runs on fork PRs with a write token, which is safe only because the action never executes PR code, so add no steps that do.
+`fetch-depth: 0` keeps the base commit local; without it the action fetches it from `origin`, which on a private repo needs the default `persist-credentials: true`.
+
+### Pull requests from forks
+
+GitHub gives these runs a [read-only token](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request), so the action can't comment. It writes the same report to the job summary and the check passes. Dependabot pull requests are treated the same way when their token is read-only.
+
+Don't switch to `pull_request_target` to get the comment. GitHub [warns against](https://docs.github.com/en/actions/reference/security/secure-use) checking out a pull request's code under that trigger, because it runs with a write token and your secrets.
 
 ## Inputs
 
 | Input                | Required | Default               | Description                                                              |
 | -------------------- | -------- | --------------------- | ------------------------------------------------------------------------ |
-| `agents-badge-token` | yes      | —                     | Opt-in marker. The action exits silently when empty.                     |
+| `comment`            | no       | `always`              | `always`, or `on-change` to start a comment only when a check changed. An existing comment is updated either way. |
 | `github-token`       | no       | `${{ github.token }}` | Posts and edits the comment. A GitHub App installation token or a PAT also works. |
 | `base-ref`           | no       | the PR's base commit  | A branch, tag, SHA or revision such as `HEAD~1` to compare against instead. |
+| `agents-badge-token` | no       | `on`                  | On/off switch for template repos, not a credential. |
 
-## Why opt-in?
+## Template repos
 
-A template or starter repo can ship this workflow without it commenting on every copy; only repos that set the secret get the comment.
+To ship this workflow in a template without it running in every copy, pass `agents-badge-token: ${{ secrets.AGENTS_BADGE_TOKEN }}`. The action then does nothing until a repo sets that secret to any value. Fork pull requests get no secrets, so it stays off there too.
 
 ## Self-contained
 

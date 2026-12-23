@@ -36810,6 +36810,8 @@ async function upsertCommentByMarker(args) {
         });
         return { action: "updated", id: data.id };
     }
+    if (args.updateOnly)
+        return { action: "skipped" };
     const { data } = await octokit.rest.issues.createComment({
         body: args.body,
         repo: args.repo,
@@ -36844,11 +36846,12 @@ exports.DEFAULT_SUGGESTION_LIMIT = 3;
 Object.defineProperty(exports, "__esModule", ({ value: true }));
 exports.COMMENT_MARKER = void 0;
 exports.renderDiffComment = renderDiffComment;
+exports.hasChanges = hasChanges;
 exports.codeSpan = codeSpan;
 const scorer_1 = __nccwpck_require__(789);
 // Hidden marker the upsert finds the bot's own comment by; changing it orphans every existing comment.
 exports.COMMENT_MARKER = "<!-- agent-friendly-action -->";
-function renderDiffComment(base, head) {
+function renderDiffComment(base, head, link) {
     const overallDelta = head.overall - base.overall;
     const lines = [];
     lines.push(exports.COMMENT_MARKER);
@@ -36882,8 +36885,12 @@ function renderDiffComment(base, head) {
     }
     lines.push("");
     lines.push("---");
-    lines.push("_Posted by [agent-friendly-action](https://github.com/hsnice16/agent-friendly-action)._");
+    lines.push(`${link} · _Posted by [agent-friendly-action](https://github.com/hsnice16/agent-friendly-action)._`);
     return lines.join("\n");
+}
+// Scores are computed from the checks alone, so none can move without one of these.
+function hasChanges(base, head) {
+    return changedSignals(base, head).length > 0;
 }
 function perModelRows(baseScores, headScores) {
     const baseById = new Map(baseScores.map((m) => [m.modelId, m]));
@@ -36999,11 +37006,13 @@ const core = __importStar(__nccwpck_require__(7484));
 const github = __importStar(__nccwpck_require__(3228));
 const comment_1 = __nccwpck_require__(2246);
 const diff_1 = __nccwpck_require__(9952);
+const report_link_1 = __nccwpck_require__(5578);
 const score_tree_1 = __nccwpck_require__(8618);
 async function run() {
-    const optInToken = core.getInput("agents-badge-token");
-    if (!optInToken) {
-        core.info("agents-badge-token not set; exiting silently.");
+    // action.yml's default fills in an omitted input, so empty means a workflow
+    // passed a secret that isn't set: the documented way to stay off.
+    if (!core.getInput("agents-badge-token")) {
+        core.info("agents-badge-token is empty, so the action is off. Remove that input to turn it on.");
         return;
     }
     const { eventName, payload, repo } = github.context;
@@ -37023,7 +37032,7 @@ async function run() {
     }
     // pull_request_target checks out the base branch, which would be scored as the head.
     if (eventName === "pull_request_target" && (0, score_tree_1.checkedOutSha)() !== pr.head?.sha) {
-        core.warning("pull_request_target: check out the PR head first (see the README); exiting.");
+        core.warning("pull_request_target: the PR head is not checked out; exiting. Use the pull_request trigger.");
         return;
     }
     core.info(`scoring head (${shortSha(pr.head?.sha)}) vs base (${shortSha(baseSha)})`);
@@ -37031,16 +37040,60 @@ async function run() {
     const baseScore = (0, score_tree_1.scoreAtRef)(baseSha);
     const overallDelta = (headScore.overall - baseScore.overall).toFixed(1);
     core.info(`overall: ${baseScore.overall.toFixed(1)} → ${headScore.overall.toFixed(1)} (Δ ${overallDelta})`);
-    const body = (0, diff_1.renderDiffComment)(baseScore, headScore);
-    const ghToken = core.getInput("github-token", { required: true });
-    const result = await (0, comment_1.upsertCommentByMarker)({
-        body,
-        token: ghToken,
-        repo: repo.repo,
-        owner: repo.owner,
-        issueNumber: pr.number,
-    });
+    const link = (0, report_link_1.reportLink)(repo, { serverUrl: github.context.serverUrl, isPrivate: payload.repository?.private });
+    const body = (0, diff_1.renderDiffComment)(baseScore, headScore, link);
+    // GitHub gives these runs a read-only token and no secrets, which a
+    // contributor can't fix. A deleted fork has no head repo.
+    const restricted = pr.head?.repo?.full_name !== payload.repository?.full_name || github.context.actor === "dependabot[bot]";
+    const token = core.getInput("github-token", { required: !restricted });
+    if (!token) {
+        core.info("no github-token on this run; the report is in the job summary.");
+        await writeSummary(body);
+        return;
+    }
+    let result;
+    try {
+        result = await (0, comment_1.upsertCommentByMarker)({
+            body,
+            token,
+            repo: repo.repo,
+            owner: repo.owner,
+            issueNumber: pr.number,
+            updateOnly: commentMode() === "on-change" && !(0, diff_1.hasChanges)(baseScore, headScore),
+        });
+    }
+    catch (err) {
+        if (err.status !== 403)
+            throw err;
+        await writeSummary(body);
+        if (!restricted) {
+            throw new Error(`GitHub refused the comment (${err.message}). Give the job \`pull-requests: write\`. The report is in the job summary.`);
+        }
+        core.info("the token can't comment on this pull request; the report is in the job summary.");
+        return;
+    }
+    if (result.action === "skipped") {
+        core.info("no check changed, so no comment was posted; the report is in the job summary.");
+        await writeSummary(body);
+        return;
+    }
     core.info(`comment ${result.action} (id=${result.id})`);
+}
+function commentMode() {
+    const mode = core.getInput("comment") || "always";
+    if (mode === "always" || mode === "on-change")
+        return mode;
+    core.warning(`comment must be "always" or "on-change", not ${JSON.stringify(mode)}; using "always".`);
+    return "always";
+}
+async function writeSummary(body) {
+    try {
+        await core.summary.addRaw(body, true).write();
+    }
+    catch (err) {
+        // Some self-hosted and local runners have no summary file.
+        core.warning(`could not write the job summary: ${err instanceof Error ? err.message : String(err)}`);
+    }
 }
 function shortSha(sha) {
     return sha ? sha.slice(0, 7) : "unknown";
@@ -37048,6 +37101,29 @@ function shortSha(sha) {
 run().catch((err) => {
     core.setFailed(err instanceof Error ? err.message : String(err));
 });
+
+
+/***/ }),
+
+/***/ 5578:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.reportLink = reportLink;
+const SITE_URL = "https://agentfriendlycode.com";
+// The link puts the repo's name in a request to a public site, so it needs an
+// explicit `private: false`. GitHub Enterprise Server sends that for repos the
+// internet can't see, hence the server check.
+function reportLink(repo, { serverUrl, isPrivate }) {
+    if (isPrivate !== false || serverUrl !== "https://github.com") {
+        return `[What each check looks for](${SITE_URL}/check)`;
+    }
+    // Same form as upstream's `liveScorePath`: the host segment is `github`, not `github.com`.
+    const path = ["github", repo.owner, repo.repo].map(encodeURIComponent).join("/");
+    return `[Full report for the default branch](${SITE_URL}/score/${path})`;
+}
 
 
 /***/ }),

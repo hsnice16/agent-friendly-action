@@ -8,12 +8,17 @@ branding:
 
 inputs:
   agents-badge-token:
-    description: Opt-in marker. The action exits silently when this is empty. Pass a non-empty string (e.g. via secrets) to enable the PR comment.
-    required: true
+    description: Optional on/off switch, not a credential. Leave it out and the action runs. Pass a secret and the action runs only in repos where that secret is set.
+    required: false
+    default: "on"
   github-token:
     description: Token used to post or edit the PR comment. Defaults to the workflow's built-in GITHUB_TOKEN. A GitHub App installation token or a PAT also works.
     required: false
     default: ${{ github.token }}
+  comment:
+    description: "`always` comments on every pull request. `on-change` starts a comment only when a check changed, and keeps an existing comment up to date."
+    required: false
+    default: always
   base-ref:
     description: Branch, tag, SHA or revision (e.g. `HEAD~1`) to compare against instead of the PR's base commit.
     required: false

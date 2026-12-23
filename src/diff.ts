@@ -3,7 +3,7 @@ import { type ModelScore, passFor, type RepoScore } from "./scoring/scorer";
 // Hidden marker the upsert finds the bot's own comment by; changing it orphans every existing comment.
 export const COMMENT_MARKER = "<!-- agent-friendly-action -->";
 
-export function renderDiffComment(base: RepoScore, head: RepoScore): string {
+export function renderDiffComment(base: RepoScore, head: RepoScore, link: string): string {
   const overallDelta = head.overall - base.overall;
   const lines: string[] = [];
 
@@ -44,9 +44,14 @@ export function renderDiffComment(base: RepoScore, head: RepoScore): string {
 
   lines.push("");
   lines.push("---");
-  lines.push("_Posted by [agent-friendly-action](https://github.com/hsnice16/agent-friendly-action)._");
+  lines.push(`${link} · _Posted by [agent-friendly-action](https://github.com/hsnice16/agent-friendly-action)._`);
 
   return lines.join("\n");
+}
+
+// Scores are computed from the checks alone, so none can move without one of these.
+export function hasChanges(base: RepoScore, head: RepoScore): boolean {
+  return changedSignals(base, head).length > 0;
 }
 
 type ModelRow = { label: string; base: number; head: number; delta: number };

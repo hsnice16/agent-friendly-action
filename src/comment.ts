@@ -7,7 +7,10 @@ export type UpsertArgs = {
   owner: string;
   token: string;
   issueNumber: number;
+  updateOnly: boolean;
 };
+
+export type UpsertResult = { action: "created" | "updated"; id: number } | { action: "skipped" };
 
 // No login means "any bot": what an installation token resolves to.
 export type Identity = { login?: string; type?: string };
@@ -37,7 +40,7 @@ async function whoAmI(octokit: ReturnType<typeof github.getOctokit>): Promise<Id
   }
 }
 
-export async function upsertCommentByMarker(args: UpsertArgs): Promise<{ action: "created" | "updated"; id: number }> {
+export async function upsertCommentByMarker(args: UpsertArgs): Promise<UpsertResult> {
   const octokit = github.getOctokit(args.token);
   const me = await whoAmI(octokit);
 
@@ -60,6 +63,8 @@ export async function upsertCommentByMarker(args: UpsertArgs): Promise<{ action:
 
     return { action: "updated", id: data.id };
   }
+
+  if (args.updateOnly) return { action: "skipped" };
 
   const { data } = await octokit.rest.issues.createComment({
     body: args.body,

@@ -1,9 +1,11 @@
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 
-import { COMMENT_MARKER, codeSpan, renderDiffComment } from "../src/diff";
+import { COMMENT_MARKER, codeSpan, hasChanges, renderDiffComment } from "../src/diff";
 import type { ModelScore, RepoScore } from "../src/scoring/scorer";
 import type { SignalResult } from "../src/scoring/signals/types";
+
+const LINK = "[Report](https://example.com)";
 
 function model(id: string, score: number, label = id): ModelScore {
   return { modelId: id as ModelScore["modelId"], modelLabel: label, score, contributions: [] };
@@ -20,7 +22,7 @@ function repoScore(overall: number, modelScores: ModelScore[], signals: SignalRe
 describe("renderDiffComment", () => {
   test("includes the HTML marker so the comment can be edited later", () => {
     const r = repoScore(50, [model("claude-code", 50, "Claude Code")], [signal("ci", 1)]);
-    const out = renderDiffComment(r, r);
+    const out = renderDiffComment(r, r, LINK);
 
     assert.ok(out.startsWith(COMMENT_MARKER));
   });
@@ -28,7 +30,7 @@ describe("renderDiffComment", () => {
   test("formats a negative overall delta with a leading minus and bold", () => {
     const base = repoScore(80, [model("claude-code", 80, "Claude Code")], [signal("ci", 1)]);
     const head = repoScore(75.9, [model("claude-code", 75.9, "Claude Code")], [signal("ci", 0.5)]);
-    const out = renderDiffComment(base, head);
+    const out = renderDiffComment(base, head, LINK);
 
     assert.match(out, /\*\*-4\.1\*\*/);
     assert.match(out, /80\.0 → 75\.9/);
@@ -36,7 +38,7 @@ describe("renderDiffComment", () => {
 
   test("formats a zero delta as ±0.0 (no bold)", () => {
     const r = repoScore(72, [model("claude-code", 72, "Claude Code")], [signal("ci", 1)]);
-    const out = renderDiffComment(r, r);
+    const out = renderDiffComment(r, r, LINK);
 
     assert.match(out, /±0\.0/);
   });
@@ -44,7 +46,7 @@ describe("renderDiffComment", () => {
   test("renders a per-model row for every model present in either side", () => {
     const base = repoScore(70, [model("claude-code", 70, "Claude Code"), model("cursor", 70, "Cursor")], []);
     const head = repoScore(72, [model("claude-code", 80, "Claude Code"), model("devin", 64, "Devin")], []);
-    const out = renderDiffComment(base, head);
+    const out = renderDiffComment(base, head, LINK);
 
     assert.match(out, /\| Claude Code \|/);
     assert.match(out, /\| Cursor \|/);
@@ -55,7 +57,7 @@ describe("renderDiffComment", () => {
     const base = repoScore(0, [], [signal("ci", 1, "ci was here"), signal("tests", 1, "tests passed")]);
     const head = repoScore(0, [], [signal("ci", 0, "ci removed"), signal("tests", 0.5, "tests partial")]);
 
-    const out = renderDiffComment(base, head);
+    const out = renderDiffComment(base, head, LINK);
     const ciIdx = out.indexOf("**ci**");
     const testsIdx = out.indexOf("**tests**");
 
@@ -65,7 +67,7 @@ describe("renderDiffComment", () => {
 
   test("notes 'no checks changed' when both sides match", () => {
     const r = repoScore(50, [model("claude-code", 50, "Claude Code")], [signal("ci", 1), signal("tests", 1)]);
-    const out = renderDiffComment(r, r);
+    const out = renderDiffComment(r, r, LINK);
 
     assert.match(out, /No checks changed/);
   });
@@ -74,14 +76,14 @@ describe("renderDiffComment", () => {
     const base = repoScore(0, [], []);
     const head = repoScore(0, [], [signal("ci", 1, "added")]);
 
-    const out = renderDiffComment(base, head);
+    const out = renderDiffComment(base, head, LINK);
     assert.match(out, /\*\*ci\*\* ↑ 0\.00 → 1\.00/);
   });
 });
 
 describe("signal detail escaping", () => {
   const changed = (detail: string) =>
-    renderDiffComment(repoScore(0, [], []), repoScore(0, [], [signal("tests", 1, detail)]));
+    renderDiffComment(repoScore(0, [], []), repoScore(0, [], [signal("tests", 1, detail)]), LINK);
 
   test("renders a detail as a code span", () => {
     assert.match(changed("Test files detected (a.test.ts)"), /— `Test files detected \(a\.test\.ts\)`$/m);
@@ -121,7 +123,7 @@ describe("per-agent check results", () => {
     const head = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
 
     assert.match(
-      renderDiffComment(base, head),
+      renderDiffComment(base, head, LINK),
       /\*\*Skills\*\* ↑ 0\.00 → 1\.00 \(Claude Code unchanged at 0\.00\) — `fixture`$/m,
     );
   });
@@ -129,7 +131,7 @@ describe("per-agent check results", () => {
   test("lists a check that moved only for some agents", () => {
     const base = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
     const head = repoScore(0, agents, [withByModel(1)]);
-    const out = renderDiffComment(base, head);
+    const out = renderDiffComment(base, head, LINK);
 
     assert.match(out, /\*\*Skills\*\* — Claude Code ↑ 0\.00 → 1\.00 — `fixture`$/m);
     assert.doesNotMatch(out, /No checks changed/);
@@ -138,6 +140,22 @@ describe("per-agent check results", () => {
   test("ignores a per-agent result that stayed the same on both sides", () => {
     const r = repoScore(0, agents, [withByModel(1, { "claude-code": 0 })]);
 
-    assert.match(renderDiffComment(r, r), /No checks changed/);
+    assert.match(renderDiffComment(r, r, LINK), /No checks changed/);
+  });
+});
+
+describe("hasChanges", () => {
+  const agents = [model("claude-code", 0, "Claude Code")];
+
+  test("ignores a detail that changed without the result", () => {
+    const base = repoScore(0, agents, [signal("size", 1, "120 files")]);
+    const head = repoScore(0, agents, [signal("size", 1, "121 files")]);
+    assert.equal(hasChanges(base, head), false);
+  });
+
+  test("sees a shared move and a move for one agent only", () => {
+    const base = repoScore(0, agents, [signal("ci", 1)]);
+    assert.equal(hasChanges(base, repoScore(0, agents, [signal("ci", 0)])), true);
+    assert.equal(hasChanges(base, repoScore(0, agents, [{ ...signal("ci", 1), byModel: { "claude-code": 0 } }])), true);
   });
 });

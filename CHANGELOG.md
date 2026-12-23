@@ -6,6 +6,22 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-23
+
+### Added
+
+- `comment: on-change` starts a comment only when a check changed. An existing comment is still updated, including when a later push undoes the change. The default stays `always`.
+- The comment links to the repo's full report on agentfriendlycode.com. Private repos, and repos on GitHub Enterprise Server, get a link to the list of checks instead, so their name is never in the link.
+
+### Changed
+
+- `agents-badge-token` is optional: leave it out and the action runs. Workflows that pass it work as before, and an empty value still turns the action off.
+
+### Fixed
+
+- Pull requests from forks, and from Dependabot with a read-only token, no longer fail the check. The report goes to the job summary.
+- When a job lacks `pull-requests: write`, the error says so and the report is in the job summary.
+
 ## [0.1.15] - 2026-12-19
 
 ### Changed
@@ -183,7 +199,8 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 - LICENSE file (MIT) at the repo root — required for Marketplace publish.
 - `tasks/0.1.0/` version plans documenting the v0.1.0 cut: vendor scorer, action runtime, PR comment, CI + smoke, Marketplace publish.
 
-[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.15...HEAD
+[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.16...HEAD
+[0.1.16]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.13...v0.1.14
 [0.1.13]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.12...v0.1.13
