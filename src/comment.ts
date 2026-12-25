@@ -20,9 +20,10 @@ type CommentLike = { body?: string | null; user?: { login?: string; type?: strin
 const ANY_BOT: Identity = { type: "Bot" };
 
 // Anyone can paste the marker into a PR comment; matching on it alone would let
-// them get their comment overwritten with ours, or ours edited into theirs.
+// them get their comment overwritten with ours, or ours edited into theirs. At the
+// start only: another bot may quote it.
 export function isOwnComment(c: CommentLike, me: Identity): boolean {
-  if (typeof c.body !== "string" || !c.body.includes(COMMENT_MARKER)) return false;
+  if (typeof c.body !== "string" || !c.body.startsWith(COMMENT_MARKER)) return false;
   if (me.login !== undefined && c.user?.login !== me.login) return false;
   return me.type === undefined || c.user?.type === me.type;
 }
