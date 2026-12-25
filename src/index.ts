@@ -4,7 +4,7 @@ import * as github from "@actions/github";
 import { type UpsertResult, upsertCommentByMarker } from "./comment";
 import { hasChanges, renderDiffComment } from "./diff";
 import { reportLink } from "./report-link";
-import { checkedOutSha, scoreAtRef, scoreCurrentTree } from "./score-tree";
+import { checkedOutSha, mergedOnto, scoreAtRef, scoreCurrentTree } from "./score-tree";
 
 async function run(): Promise<void> {
   // action.yml's default fills in an omitted input, so empty means a workflow
@@ -26,7 +26,9 @@ async function run(): Promise<void> {
     return;
   }
 
-  const baseSha: string = core.getInput("base-ref") || pr.base?.sha || "";
+  // The payload's base can be older than the base branch commit GitHub merged the PR onto;
+  // comparing against it would credit the base branch's own changes to the PR.
+  const baseSha: string = core.getInput("base-ref") || mergedOnto(pr.head?.sha) || pr.base?.sha || "";
   if (!baseSha) {
     core.warning("could not resolve PR base SHA; exiting.");
     return;

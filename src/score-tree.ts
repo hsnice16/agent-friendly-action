@@ -15,6 +15,17 @@ export function checkedOutSha(cwd = process.cwd()): string {
   return r.status === 0 ? r.stdout.toString().trim() : "";
 }
 
+/** The base commit of a checked-out merge of `headSha`, which is what a pull_request run checks out; empty otherwise. */
+export function mergedOnto(headSha: string | undefined, cwd = process.cwd()): string {
+  // cat-file, not rev-parse HEAD^1: a shallow clone hides the parents from revision syntax.
+  const r = spawnSync("git", ["cat-file", "commit", "HEAD"], { cwd, stdio: "pipe" });
+  if (r.status !== 0 || !headSha) return "";
+
+  const [header] = r.stdout.toString().split("\n\n", 1);
+  const [base, merged] = [...header.matchAll(/^parent ([0-9a-f]+)$/gm)].map((m) => m[1]);
+  return merged === headSha ? base : "";
+}
+
 // `base-ref` is a workflow input and may be a branch name or a revision like
 // `HEAD~1`, so a SHA-only check would break it. What must never pass is a
 // leading "-" (git would read it as an option); `--end-of-options` below is the
@@ -37,7 +48,9 @@ export function scoreAtRef(ref: string): RepoScore {
     const added = tryWorktreeAdd(path, ref);
 
     if (!added) {
-      const fetched = spawnSync("git", ["fetch", "--no-tags", "--depth=1", "--end-of-options", "origin", ref], {
+      // --depth on a full clone would cut its history short for the job's later steps.
+      const depth = isShallow() ? ["--depth=1"] : [];
+      const fetched = spawnSync("git", ["fetch", "--no-tags", ...depth, "--end-of-options", "origin", ref], {
         stdio: "pipe",
       });
 
@@ -56,6 +69,11 @@ export function scoreAtRef(ref: string): RepoScore {
   } finally {
     cleanupWorktree(path);
   }
+}
+
+function isShallow(): boolean {
+  const r = spawnSync("git", ["rev-parse", "--is-shallow-repository"], { stdio: "pipe" });
+  return r.stdout?.toString().trim() === "true";
 }
 
 function tryWorktreeAdd(path: string, ref: string): boolean {

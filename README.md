@@ -61,7 +61,7 @@ Don't switch to `pull_request_target` to get the comment. GitHub [warns against]
 | -------------------- | -------- | --------------------- | ------------------------------------------------------------------------ |
 | `comment`            | no       | `always`              | `always`, or `on-change` to start a comment only when a check changed. An existing comment is updated either way. |
 | `github-token`       | no       | `${{ github.token }}` | Posts and edits the comment. A GitHub App installation token or a PAT also works. |
-| `base-ref`           | no       | the PR's base commit  | A branch, tag, SHA or revision such as `HEAD~1` to compare against instead. |
+| `base-ref`           | no       | the commit the PR is merged onto | A branch, tag, SHA or revision such as `HEAD~1` to compare against instead. |
 | `agents-badge-token` | no       | `on`                  | On/off switch for template repos, not a credential. |
 
 ## Template repos

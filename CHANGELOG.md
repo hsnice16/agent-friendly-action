@@ -6,6 +6,19 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-25
+
+### Fixed
+
+- Git hooks committed as a script (`.githooks/pre-commit`, `tools/pre-push`, `ui/.husky/pre-commit`) and Vite+ hooks (`.vite-hooks/`) now pass the hooks check.
+- Tests, linter, type config and manifests are found inside a monorepo's packages.
+- More license, contributing, README and linter files are recognised, and mise, asdf, Poetry and PDM files count towards the dev setup.
+- Skills grouped in subfolders count for Grok Build and Pi, a subproject's skills for Grok Build, and flat `.md` skills for Kimi Code CLI and OpenHands. `AGENTS.override.md` counts for Pi, and `.claude/AGENTS.md` for Claude Code.
+- An empty `AGENTS.md` hides CLAUDE.md from Pi, as it does when Pi runs.
+- The base is the commit GitHub merged the pull request onto, so changes made on the base branch since are no longer credited to the pull request.
+- `base-ref` with a branch name no longer cuts a full clone's history short.
+- Another bot's comment that quotes this action's is no longer overwritten.
+
 ## [0.1.16] - 2026-12-23
 
 ### Added
@@ -199,7 +212,8 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 - LICENSE file (MIT) at the repo root — required for Marketplace publish.
 - `tasks/0.1.0/` version plans documenting the v0.1.0 cut: vendor scorer, action runtime, PR comment, CI + smoke, Marketplace publish.
 
-[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.16...HEAD
+[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.17...HEAD
+[0.1.17]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.14...v0.1.15
 [0.1.14]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.13...v0.1.14

@@ -90,7 +90,7 @@ The action runs on PR content, so treat the scored tree as untrusted:
 
 - Never execute anything from it. The scorer only reads files, doesn't follow symlinks out of the tree or descend into linked folders in its walks, and caps each read at 1 MiB.
 - Text from the tree (file names in check details) goes into the comment as a code span (`codeSpan` in `src/diff.ts`), never raw Markdown.
-- Only a comment the token's own account posted is edited (`isOwnComment` in `src/comment.ts`); the marker alone can be copied by anyone.
+- Only a comment that starts with the marker and is by the token's own account is edited; an installation token can't tell its login, so any bot account matches (`isOwnComment` in `src/comment.ts`).
 - `base-ref` is validated and passed to git after `--end-of-options` (`isSafeRef` in `src/score-tree.ts`).
 - The token is used only for the GitHub API and never logged. `agents-badge-token` is an on/off switch, not a credential.
 - A repo's name goes into a website link only when GitHub says it is public (`reportLink` in `src/report-link.ts`); unknown counts as private.

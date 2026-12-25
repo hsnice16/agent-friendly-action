@@ -25,6 +25,10 @@ describe("isOwnComment", () => {
     assert.equal(isOwnComment({ body: null, user: bot }, bot), false);
   });
 
+  test("ignores a bot quoting the marker", () => {
+    assert.equal(isOwnComment({ body: `> ${body}`, user: bot }, { type: "Bot" }), false);
+  });
+
   test("matches a custom token's own login", () => {
     const me = { login: "release-bot", type: "User" };
     assert.equal(isOwnComment({ body, user: me }, me), true);
