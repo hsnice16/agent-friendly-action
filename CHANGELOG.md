@@ -6,6 +6,13 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-29
+
+### Fixed
+
+- A repo whose folders link to one another many times no longer stalls the scorer.
+- A `.gitignore` line that isn't a valid pattern is skipped instead of failing the size check.
+
 ## [0.1.17] - 2026-12-25
 
 ### Fixed
@@ -212,7 +219,8 @@ Consumer-facing: anything that changes a PR's score, the comment or the Marketpl
 - LICENSE file (MIT) at the repo root — required for Marketplace publish.
 - `tasks/0.1.0/` version plans documenting the v0.1.0 cut: vendor scorer, action runtime, PR comment, CI + smoke, Marketplace publish.
 
-[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.17...HEAD
+[Unreleased]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.18...HEAD
+[0.1.18]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.17...v0.1.18
 [0.1.17]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.16...v0.1.17
 [0.1.16]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.15...v0.1.16
 [0.1.15]: https://github.com/hsnice16/agent-friendly-action/compare/v0.1.14...v0.1.15
