@@ -79,6 +79,8 @@ function isShallow(): boolean {
 function tryWorktreeAdd(path: string, ref: string): boolean {
   const result = spawnSync("git", ["worktree", "add", "--detach", "--end-of-options", path, ref], {
     stdio: "pipe",
+    // No check reads an LFS file, and each download spends the repo owner's LFS bandwidth.
+    env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
   });
 
   if (result.status === 0) {
